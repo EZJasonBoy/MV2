@@ -6,7 +6,7 @@
 
 把社区装进口袋：刷到好话题，读完讨论，也随时加入对话。
 
-[立即体验](https://github.com/rwecho/V2ex.Maui2/releases) · [项目主页](https://rwecho.github.io/V2ex.Maui2/) · [隐私政策](https://rwecho.github.io/V2ex.Maui2/privacy.html)
+[App Store](https://apps.apple.com/us/app/mv2-%E6%9E%81%E7%AE%80-v2ex-%E7%A4%BE%E5%8C%BA%E5%AE%A2%E6%88%B7%E7%AB%AF/id6757801437) · [Google Play](https://play.google.com/store/apps/details?id=tech.zb.v2ex.maui.app) · [项目主页](https://rwecho.github.io/V2ex.Maui2/) · [隐私政策](https://rwecho.github.io/V2ex.Maui2/privacy.html)
 
 **iOS · Android · 开源**
 
@@ -56,7 +56,7 @@ MV2 是一款为手机重新设计的 V2EX 社区客户端。熟悉的主题与�
 
 ## 下载与了解
 
-- **应用下载**：[GitHub Releases](https://github.com/rwecho/V2ex.Maui2/releases)
+- **应用下载**：[App Store](https://apps.apple.com/us/app/mv2-%E6%9E%81%E7%AE%80-v2ex-%E7%A4%BE%E5%8C%BA%E5%AE%A2%E6%88%B7%E7%AB%AF/id6757801437) · [Google Play](https://play.google.com/store/apps/details?id=tech.zb.v2ex.maui.app)
 - **项目主页**：[MV2](https://rwecho.github.io/V2ex.Maui2/)
 - **隐私政策**：[查看隐私说明](https://rwecho.github.io/V2ex.Maui2/privacy.html)
 - **数据删除**：[查看数据删除说明](https://rwecho.github.io/V2ex.Maui2/deletion.html)
