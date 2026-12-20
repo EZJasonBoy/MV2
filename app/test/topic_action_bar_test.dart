@@ -5,11 +5,17 @@ import 'package:mv2/ui/components/topic_action_bar.dart';
 
 /// The topic `感谢` action must reflect [TopicActionBar.thanked]; it previously
 /// ignored the flag, so a successful thank changed nothing on screen.
-Future<void> pump(WidgetTester tester, {required bool thanked}) async {
+Future<void> pump(
+  WidgetTester tester, {
+  required bool thanked,
+  int thankCount = 0,
+}) async {
   await tester.pumpWidget(
     MaterialApp(
       theme: Mv2ThemeData.light(),
-      home: Scaffold(body: TopicActionBar(thanked: thanked)),
+      home: Scaffold(
+        body: TopicActionBar(thanked: thanked, thankCount: thankCount),
+      ),
     ),
   );
   await tester.pump();
@@ -30,5 +36,13 @@ void main() {
     expect(find.byIcon(Icons.favorite_border_rounded), findsOneWidget);
     expect(find.byIcon(Icons.favorite_rounded), findsNothing);
     expect(find.text('感谢'), findsOneWidget);
+  });
+
+  testWidgets('the heart carries the topic thanks count', (tester) async {
+    await pump(tester, thanked: false, thankCount: 12);
+    expect(find.text('感谢 12'), findsOneWidget);
+
+    await pump(tester, thanked: true, thankCount: 12);
+    expect(find.text('已感谢 12'), findsOneWidget);
   });
 }

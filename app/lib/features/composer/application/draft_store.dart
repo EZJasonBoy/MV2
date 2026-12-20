@@ -24,7 +24,7 @@ class DraftStore {
 
   Future<void> _serialize(Future<void> Function() action) {
     final next = _writes.then((_) => action());
-    _writes = next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    _writes = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return next;
   }
 

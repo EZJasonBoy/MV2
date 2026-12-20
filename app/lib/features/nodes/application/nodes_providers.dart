@@ -46,10 +46,10 @@ final nodePageProvider = FutureProvider.family<V2NodePage, NodePageArgs>((
   ref,
   args,
 ) async {
+  final blocked = ref.watch(blockedUsersProvider);
   final page = await ref
       .watch(v2exApiProvider)
       .nodePage(args.nodeName, page: args.page);
-  final blocked = ref.watch(blockedUsersProvider);
   if (blocked.isEmpty) return page;
   return V2NodePage(
     nodeName: page.nodeName,

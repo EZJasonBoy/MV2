@@ -152,6 +152,72 @@ void main() {
       expect(await failureFor(503), isA<ServerFailure>());
     });
 
+    test(
+      'maps Cloudflare challenge 403 responses to RateLimitFailure, not AuthFailure',
+      () async {
+        Future<Failure> failureFor403({
+          required String body,
+          Map<String, List<String>>? headers,
+        }) async {
+          final adapter = _FakeAdapter(
+            (_) => _html(body, status: 403, headers: headers),
+          );
+          final client = _clientWith(adapter);
+          try {
+            await client.get('/t/1');
+            fail('expected a failure');
+          } on Failure catch (failure) {
+            return failure;
+          }
+        }
+
+        expect(
+          await failureFor403(
+            body: 'blocked',
+            headers: <String, List<String>>{
+              'cf-mitigated': <String>['challenge'],
+            },
+          ),
+          isA<RateLimitFailure>(),
+        );
+        expect(
+          await failureFor403(
+            body: 'blocked',
+            headers: <String, List<String>>{
+              'CF-Mitigated': <String>['challenge'],
+            },
+          ),
+          isA<RateLimitFailure>(),
+        );
+        expect(
+          await failureFor403(
+            body: '<html><head><title>Just a moment...</title></head></html>',
+          ),
+          isA<RateLimitFailure>(),
+        );
+        expect(
+          await failureFor403(
+            body:
+                '<html><head><title>Attention Required! | Cloudflare</title></head></html>',
+          ),
+          isA<RateLimitFailure>(),
+        );
+        expect(
+          await failureFor403(body: '<script src="/cdn-cgi/challenge-platform/h/b/"></script>'),
+          isA<RateLimitFailure>(),
+        );
+        expect(
+          await failureFor403(body: '<div id="cf-chl-widget"></div>'),
+          isA<RateLimitFailure>(),
+        );
+        expect(
+          await failureFor403(body: '<input name="__cf_chl_tk" />'),
+          isA<RateLimitFailure>(),
+        );
+        expect(await failureFor403(body: 'nope'), isA<AuthFailure>());
+      },
+    );
+
     test('detects the anti-flood page even on HTTP 200', () async {
       final adapter = _FakeAdapter((_) => _html('<div>操作过于频繁，请稍后再试</div>'));
       final client = _clientWith(adapter);

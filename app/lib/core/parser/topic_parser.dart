@@ -45,9 +45,10 @@ abstract final class TopicParser {
 
     final favoriteAnchor = wrapper.querySelector('a[href*="favorite/topic"]');
     final favoriteLabel = cleanText(favoriteAnchor?.text);
-    final thankedLabel = cleanText(
-      wrapper.querySelector('div#topic_thank span')?.text,
-    );
+    final thankElement =
+        wrapper.querySelector('div#topic_thank .topic_thanked') ??
+        wrapper.querySelector('div#topic_thank span');
+    final thankedLabel = cleanText(thankElement?.text);
     final ignoreAnchor = wrapper.querySelector('a[onclick*="/ignore/topic"]');
     final ignoreLabel = cleanText(ignoreAnchor?.text);
 
@@ -83,7 +84,10 @@ abstract final class TopicParser {
       statsLabel: statsLabel ?? _statsLabel(favoriteAnchor),
       replyStatsLabel: _replyStatsLabel(wrapper),
       favorited: favoriteLabel == '取消收藏',
-      thanked: thankedLabel == '感谢已发送',
+      thanked:
+          (thankElement?.classes.contains('topic_thanked') ?? false) ||
+          thankedLabel == '感谢已发送',
+      thanksCount: _parseThanksCount(wrapper),
       ignored: ignoreLabel == '取消忽略',
       once: wrapper.attrOf('input#once', 'value'),
       pagination: parsePagination(wrapper),
@@ -113,6 +117,7 @@ abstract final class TopicParser {
       final contentElement = cell.querySelector('td div.reply_content');
       final contentHtml = contentElement?.innerHtml.trim();
       final thankedElement = cell.querySelector('div.thanked');
+      final mentionInfo = _leadingMentions(contentElement);
 
       replies.add(
         V2Reply(
@@ -135,10 +140,77 @@ abstract final class TopicParser {
                   topicAuthor != null &&
                   username == topicAuthor),
           badges: badges,
+          mentions: mentionInfo.mentions,
+          mentionedFloor: mentionInfo.floor,
         ),
       );
     }
     return replies;
+  }
+
+  /// Leading `@member` mentions and an optional `#12` floor right after them.
+  ///
+  /// V2EX writes them as `@<a href="/member/x">x</a> #12 …`; only mentions
+  /// before the first body character count as the reply target.
+  static ({List<String> mentions, int? floor}) _leadingMentions(
+    Element? content,
+  ) {
+    if (content == null) {
+      return (mentions: const <String>[], floor: null);
+    }
+    final mentions = <String>[];
+    int? floor;
+    var atSeen = false;
+
+    for (final node in content.nodes) {
+      if (node is Element) {
+        final href = node.attributes['href'];
+        final name = _memberName(href);
+        if (atSeen && node.localName == 'a' && name != null) {
+          mentions.add(name);
+          continue;
+        }
+        // Tolerate markup that wraps the `@` in the anchor itself.
+        final text = cleanText(node.text) ?? '';
+        if (!atSeen &&
+            node.localName == 'a' &&
+            name != null &&
+            text.startsWith('@')) {
+          mentions.add(name);
+          atSeen = true;
+          continue;
+        }
+        break;
+      }
+      final text = node.text?.trim() ?? '';
+      if (text.isEmpty) continue;
+      if (text.startsWith('@')) {
+        // The `@` marker shares a text node with the anchor in normal pages,
+        // but tolerate a dedicated marker node too.
+        atSeen = true;
+        continue;
+      }
+      if (atSeen) {
+        final match = RegExp(r'^#(\d+)').firstMatch(text);
+        if (match != null) floor = int.tryParse(match.group(1)!);
+      }
+      break;
+    }
+
+    return (mentions: List.unmodifiable(mentions), floor: floor);
+  }
+
+  static String? _memberName(String? href) {
+    if (href == null) return null;
+    final match = RegExp(r'/member/([^/?#]+)').firstMatch(href);
+    final raw = match?.group(1);
+    if (raw == null) return null;
+    try {
+      return Uri.decodeComponent(raw);
+    } on ArgumentError {
+      // Malformed percent-escapes in user HTML must not fail the whole page.
+      return raw;
+    }
   }
 
   /// `<span>` elements that follow the author `strong` inside the same cell —
@@ -198,6 +270,23 @@ abstract final class TopicParser {
       if (node is Element && node.localName == 'span') lastSpan = node;
     }
     return cleanText(lastSpan?.text);
+  }
+
+  /// `N 人感谢` (sometimes `N 次感谢`) from `topic_buttons .topic_stats`.
+  /// Signed-out pages omit the strip, so `null` is "unknown", not zero.
+  static int? _parseThanksCount(Element wrapper) {
+    final texts = <String?>[
+      wrapper.querySelector('div.topic_buttons .topic_stats')?.text,
+      wrapper.querySelector('.topic_stats')?.text,
+      wrapper.querySelector('div#topic_thank')?.text,
+    ];
+    for (final raw in texts) {
+      final text = cleanText(raw);
+      if (text == null) continue;
+      final match = RegExp(r'(\d+)\s*(?:人|次)感谢').firstMatch(text);
+      if (match != null) return int.tryParse(match.group(1)!);
+    }
+    return null;
   }
 
   static String? _replyStatsLabel(Element wrapper) {

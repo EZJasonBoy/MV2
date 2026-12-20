@@ -86,7 +86,7 @@ class RevenueCatProBackend implements ProBackend, ProPurchaseSynchronizer {
   @override
   Future<bool> syncEntitlement() async {
     await ensureReady();
-    await Purchases.syncPurchases();
+    await Purchases.syncPurchasesForResult();
     await Purchases.invalidateCustomerInfoCache();
     return checkEntitlement();
   }

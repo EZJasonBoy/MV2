@@ -62,6 +62,8 @@ class _Mv2DeepLinkListenerState extends ConsumerState<Mv2DeepLinkListener>
   static const String _pasteboardCountKey = 'mv2.clipboard.handledChangeCount';
   int? _handledPasteboardCount;
   bool _pasteboardCountReady = false;
+  bool _pushStarted = false;
+  bool _coldStartPushChecked = false;
 
   @override
   void initState() {
@@ -145,12 +147,25 @@ class _Mv2DeepLinkListenerState extends ConsumerState<Mv2DeepLinkListener>
     });
     unawaited(
       push.start().then((_) {
-        if (!mounted) return;
-        if (ref.read(authControllerProvider).value?.isSignedIn ?? false) {
-          unawaited(push.register());
-        }
+        _pushStarted = true;
+        _maybeRunColdStartPushRegister();
       }),
     );
+  }
+
+  void _maybeRunColdStartPushRegister() {
+    if (!mounted || !_pushStarted || _coldStartPushChecked) return;
+    if (!(ref.read(authControllerProvider).value?.isSignedIn ?? false)) return;
+    _coldStartPushChecked = true;
+    final push = ref.read(pushServiceProvider);
+    unawaited(() async {
+      final feedUrl = await push.cachedFeedUrl();
+      if (!mounted || feedUrl == null) return;
+      if (!(ref.read(authControllerProvider).value?.isSignedIn ?? false)) {
+        return;
+      }
+      await push.register();
+    }());
   }
 
   void _openPushPayload(Map<String, Object?> data) {
@@ -166,6 +181,12 @@ class _Mv2DeepLinkListenerState extends ConsumerState<Mv2DeepLinkListener>
     if (match != null) {
       final topicId = int.parse(match.group(1)!);
       Mv2Analytics.logPushOpen(topicId: topicId);
+    }
+    if (rootNavigatorKey.currentState == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _navigate(route, source: 'push');
+      });
+      return;
     }
     _navigate(route, source: 'push');
   }
@@ -210,7 +231,12 @@ class _Mv2DeepLinkListenerState extends ConsumerState<Mv2DeepLinkListener>
     // `/topic/:id` fullscreen here used to cover the whole two-pane shell
     // with no back affordance (push notifications, deep links).
     if (_topicRoute.hasMatch(route) && mounted) {
-      openTopicFromRoute(context, route, source: source);
+      openTopicFromRoute(
+        context,
+        route,
+        source: source,
+        router: ref.read(routerProvider),
+      );
       return;
     }
     final router = ref.read(routerProvider);
@@ -333,6 +359,8 @@ class _Mv2DeepLinkListenerState extends ConsumerState<Mv2DeepLinkListener>
       final isSignedIn = next.value?.isSignedIn ?? false;
       if (wasSignedIn && !isSignedIn) {
         unawaited(ref.read(pushServiceProvider).forgetFeedUrl());
+      } else if (isSignedIn) {
+        _maybeRunColdStartPushRegister();
       }
     });
     return widget.child;

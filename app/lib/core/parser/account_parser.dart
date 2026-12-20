@@ -58,6 +58,20 @@ abstract final class AccountParser {
     );
   }
 
+  /// True only when [html] is a recognizable V2EX page whose `#Rightbar`
+  /// explicitly renders the signed-out login/signup box (rather than a
+  /// Cloudflare challenge, maintenance page, empty body, or redirect stub).
+  static bool isConfirmedSignedOut(String html) {
+    final document = parseHtmlDocument(html);
+    final sidebar = document.querySelector('div#Rightbar');
+    if (sidebar == null) return false;
+    if (parseCurrentUser(html) != null) return false;
+    return sidebar.querySelector(
+          'a[href="/signup"], a[href="/signin"], a[href^="/signin?"]',
+        ) !=
+        null;
+  }
+
   /// `data-uid="94728"` first, else the `V2EX 第 94728 号会员` sentence the
   /// member page also uses.
   static int? _memberIdFrom(String? dataUid, String? sidebarText) {

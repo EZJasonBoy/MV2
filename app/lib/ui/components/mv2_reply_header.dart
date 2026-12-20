@@ -9,9 +9,19 @@ import '../../shared/models/models.dart';
 /// Keeps full site metadata when it fits, then shortens time and removes via.
 /// Widths use the same styles, direction and text scale as the rendered text.
 class Mv2ReplyHeader extends StatelessWidget {
-  const Mv2ReplyHeader({super.key, required this.reply, this.onAuthorTap});
+  const Mv2ReplyHeader({
+    super.key,
+    required this.reply,
+    this.thanked = false,
+    this.onAuthorTap,
+  });
 
   final V2Reply reply;
+
+  /// Includes the optimistic local thanks state; the heart count uses the
+  /// server number plus one when the user just thanked this reply.
+  final bool thanked;
+
   final VoidCallback? onAuthorTap;
 
   @override
@@ -55,9 +65,23 @@ class Mv2ReplyHeader extends StatelessWidget {
           (width, badge) => width + 4 + 10 + measure(badge, badgeStyle),
         );
         final nameWidth = measure(name, nameStyle);
+        // V2EX's ❤️ number is the reply's 感谢数. It is shown as a compact
+        // trailing count (like the site) instead of being hidden in a menu.
+        final thankCount = math.max(
+          reply.likes + (thanked && !reply.thanked ? 1 : 0),
+          thanked ? 1 : 0,
+        );
+        final thankLabel = '$thankCount';
+        final thankWidth = thankCount > 0
+            ? 20 + measure(thankLabel, metadataStyle)
+            : 0.0;
         var label = candidates.last;
         for (final candidate in candidates) {
-          if (nameWidth + badgeWidth + 8 + measure(candidate, metadataStyle) <=
+          if (nameWidth +
+                  badgeWidth +
+                  8 +
+                  measure(candidate, metadataStyle) +
+                  thankWidth <=
               constraints.maxWidth) {
             label = candidate;
             break;
@@ -71,8 +95,17 @@ class Mv2ReplyHeader extends StatelessWidget {
         );
         final metadataWidth = math.min(
           measure(label, metadataStyle),
-          math.max(0.0, constraints.maxWidth - identityWidth - 8),
+          math.max(0.0, constraints.maxWidth - identityWidth - 8 - thankWidth),
         );
+        // At extreme text scales the fixed-width badge cannot shrink; drop it
+        // instead of overflowing the name row (the author still reads).
+        final identityAvailable = math.max(
+          0.0,
+          constraints.maxWidth - 8 - metadataWidth - thankWidth,
+        );
+        final showBadges =
+            reply.badges.isNotEmpty &&
+            badgeWidth + math.min(nameWidth, 24.0) <= identityAvailable;
         return Row(
           children: <Widget>[
             Expanded(
@@ -91,7 +124,7 @@ class Mv2ReplyHeader extends StatelessWidget {
                     ),
                   ),
                   // Wrap badges inside a bounded area at extreme text scales.
-                  if (reply.badges.isNotEmpty)
+                  if (showBadges)
                     SizedBox(
                       width: math.min(
                         badgeWidth,
@@ -130,6 +163,32 @@ class Mv2ReplyHeader extends StatelessWidget {
                 ),
               ),
             ),
+            if (thankCount > 0) ...<Widget>[
+              const SizedBox(width: 4),
+              Semantics(
+                label: '感谢 $thankCount',
+                excludeSemantics: true,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(
+                      thanked
+                          ? Icons.favorite_rounded
+                          : Icons.favorite_border_rounded,
+                      size: 14,
+                      color: context.colors.danger,
+                    ),
+                    const SizedBox(width: 2),
+                    Text(
+                      thankLabel,
+                      style: metadataStyle.copyWith(
+                        color: context.colors.danger,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ],
         );
       },

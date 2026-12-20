@@ -198,6 +198,8 @@ class V2Reply {
     this.thanked = false,
     this.isOwner = false,
     this.badges = const <String>[],
+    this.mentions = const <String>[],
+    this.mentionedFloor,
   });
 
   /// V2EX reply id (the `r_<id>` cell's numeric suffix); needed for
@@ -223,6 +225,16 @@ class V2Reply {
   /// Site-rendered badges, e.g. `OP` (楼主) or `PRO`. V2EX emits these as
   /// `<div class="badge op">OP</div>` inside `div.badges`.
   final List<String> badges;
+
+  /// Leading `@member` mentions, in order. V2EX has no structured reply
+  /// target: a reply that starts with exactly one mention answers that
+  /// member's latest earlier reply (or [mentionedFloor] when present). More
+  /// than one leading mention is a multi-person reply and stays top-level.
+  final List<String> mentions;
+
+  /// Explicit `#12` floor written after the leading mention (our composer
+  /// seeds it). `null` means "no floor reference".
+  final int? mentionedFloor;
 }
 
 enum NotificationKind { reply, mention, like, favorite, other }

@@ -76,4 +76,82 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     },
   );
+
+  testWidgets('shows the thanks count next to the red heart', (tester) async {
+    Future<void> pump({required bool thanked}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: Mv2ThemeData.light(),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 320,
+                child: Mv2ReplyHeader(
+                  reply: V2Reply(
+                    floor: 12,
+                    author: V2User(username: 'shalingye'),
+                    content: '',
+                    createdAtLabel: '3 小时前',
+                    likes: 8,
+                  ),
+                  thanked: thanked,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    await pump(thanked: false);
+    expect(find.text('8'), findsOneWidget);
+    expect(find.byIcon(Icons.favorite_border_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.favorite_rounded), findsNothing);
+
+    // An optimistic thanks marks the heart and bumps the local count.
+    await pump(thanked: true);
+    expect(find.text('9'), findsOneWidget);
+    expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.favorite_border_rounded), findsNothing);
+  });
+
+  testWidgets('the heart count never overflows a narrow header', (
+    tester,
+  ) async {
+    for (final width in <double>[320, 240, 180, 160]) {
+      for (final scale in <double>[1, 2]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: Mv2ThemeData.light(),
+            home: Scaffold(
+              body: MediaQuery(
+                data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: width,
+                    child: Mv2ReplyHeader(
+                      reply: V2Reply(
+                        floor: 99,
+                        author: V2User(username: 'an_extremely_long_username'),
+                        content: '',
+                        createdAtLabel: '22 小时 59 分钟前 via iPhone',
+                        likes: 1234,
+                        badges: const <String>['OP'],
+                      ),
+                      thanked: true,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: '$width@$scale');
+      }
+    }
+  });
 }

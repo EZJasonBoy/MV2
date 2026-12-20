@@ -310,12 +310,13 @@ class _TwoFactorApi extends _RotatingLoginApi {
     required String code,
   }) async {
     tokens.add(form.fields['once']!);
-    if (expired)
+    if (expired) {
       return const V2LoginResult(
         success: false,
         requiresPassword: true,
         errors: ['两步验证会话已失效，请重新登录。'],
       );
+    }
     return V2LoginResult(
       success: false,
       twoFactor: true,

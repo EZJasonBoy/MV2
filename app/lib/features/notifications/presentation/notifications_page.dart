@@ -54,8 +54,8 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
         subtitle: '与优秀的开发者社区',
         actions: <Widget>[
           Mv2HeaderAction(
-            child: const Mv2AccountAvatar(),
             label: '账号',
+            child: const Mv2AccountAvatar(),
           ),
         ],
       ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -22,21 +23,22 @@ import 'reader_mode.dart';
 /// not content links, so they are not counted in `link_open`.
 Future<void> openExternalUrl(BuildContext context, String url) async {
   final uri = Uri.tryParse(absoluteV2exUrl(url) ?? url);
-  if (uri == null) return;
+  if (uri == null || !uri.hasScheme) return;
+  if (uri.scheme == 'javascript' || uri.scheme == 'data') return;
 
   // Read the preference before any await so `context` is never used across an
   // async gap without the mounted check below.
   final mode = _linkOpenMode(context);
 
   if (uri.scheme != 'http' && uri.scheme != 'https') {
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
+    await _launchExternal(uri);
     return;
   }
 
   Mv2Analytics.logLinkOpen(mode: mode.name, isInternal: false);
 
   if (mode == Mv2LinkOpenMode.browser) {
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
+    await _launchExternal(uri);
     return;
   }
 
@@ -47,6 +49,16 @@ Future<void> openExternalUrl(BuildContext context, String url) async {
       mode: mode == Mv2LinkOpenMode.original ? ReaderMode.original : null,
     ),
   );
+}
+
+Future<void> _launchExternal(Uri uri) async {
+  try {
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  } on PlatformException catch (error) {
+    // Android throws ACTIVITY_NOT_FOUND for custom schemes or bare intents with
+    // no handler installed; treat as a benign no-op instead of crashing.
+    debugPrint('MV2: failed to launch external uri $uri: $error');
+  }
 }
 
 /// The persisted 外链打开方式 preference.

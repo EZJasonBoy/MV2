@@ -83,6 +83,80 @@ void main() {
     });
   });
 
+  group('AccountParser.isConfirmedSignedOut', () {
+    test('returns true for #Rightbar with /signup or /signin links', () {
+      expect(
+        AccountParser.isConfirmedSignedOut(
+          '<html><body><div id="Rightbar"><div class="box">'
+          '<a href="/signup">现在注册</a>'
+          '</div></div></body></html>',
+        ),
+        isTrue,
+      );
+      expect(
+        AccountParser.isConfirmedSignedOut(
+          '<html><body><div id="Rightbar"><div class="box">'
+          '已注册用户请 <a href="/signin">登录</a>'
+          '</div></div></body></html>',
+        ),
+        isTrue,
+      );
+      expect(
+        AccountParser.isConfirmedSignedOut(
+          '<html><body><div id="Rightbar"><div class="box">'
+          '已注册用户请 <a href="/signin?next=%2Fnotifications">登录</a>'
+          '</div></div></body></html>',
+        ),
+        isTrue,
+      );
+    });
+
+    test('returns false for Cloudflare challenges, empty HTML, and redirects', () {
+      expect(
+        AccountParser.isConfirmedSignedOut(
+          '<html><head><title>Just a moment...</title></head>'
+          '<body><div id="cf-chl-widget"></div></body></html>',
+        ),
+        isFalse,
+      );
+      expect(
+        AccountParser.isConfirmedSignedOut(
+          '<html><head><title>Attention Required! | Cloudflare</title></head>'
+          '<body>Please enable cookies.</body></html>',
+        ),
+        isFalse,
+      );
+      expect(AccountParser.isConfirmedSignedOut(''), isFalse);
+      expect(AccountParser.isConfirmedSignedOut('   '), isFalse);
+      expect(
+        AccountParser.isConfirmedSignedOut('<html><body></body></html>'),
+        isFalse,
+      );
+      expect(
+        AccountParser.isConfirmedSignedOut(
+          '<html><body><div id="Rightbar"><div class="box">maintenance</div></div></body></html>',
+        ),
+        isFalse,
+      );
+    });
+
+    test('returns false for signed-in #Rightbar', () {
+      expect(
+        AccountParser.isConfirmedSignedOut(fixture('account_signed_in.html')),
+        isFalse,
+      );
+      expect(
+        AccountParser.isConfirmedSignedOut(
+          '<html><body><div id="Rightbar"><div class="box">'
+          '<img class="avatar" src="//cdn.v2ex.com/avatar/a.png" alt="rwecho" />'
+          '<a href="/member/rwecho">rwecho</a>'
+          '</div></div></body></html>',
+        ),
+        isFalse,
+      );
+    });
+  });
+
   group('DailyMissionParser.parse — synthetic /mission/daily', () {
     test('reads the streak label and the redeem path', () {
       final mission = DailyMissionParser.parse(fixture('daily_mission.html'));

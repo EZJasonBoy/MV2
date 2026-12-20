@@ -35,10 +35,10 @@ final notificationsPageProvider = FutureProvider.family<NotificationPage, int>((
   ref,
   page,
 ) async {
+  final blocked = ref.watch(blockedUsersProvider);
   final result = await ref
       .watch(v2exApiProvider)
       .notifications(page: page);
-  final blocked = ref.watch(blockedUsersProvider);
   if (blocked.isEmpty || result.isSignedOut) return result;
   return result.copyWith(
     groups: BlockedContent.notificationGroups(blocked, result.groups),
@@ -47,8 +47,8 @@ final notificationsPageProvider = FutureProvider.family<NotificationPage, int>((
 
 /// First notifications page — the simple handle for callers that do not page.
 final notificationsProvider = FutureProvider<NotificationPage>((ref) async {
-  final result = await ref.watch(v2exApiProvider).notifications();
   final blocked = ref.watch(blockedUsersProvider);
+  final result = await ref.watch(v2exApiProvider).notifications();
   if (blocked.isEmpty || result.isSignedOut) return result;
   return result.copyWith(
     groups: BlockedContent.notificationGroups(blocked, result.groups),

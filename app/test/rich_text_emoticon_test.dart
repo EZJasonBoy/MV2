@@ -45,7 +45,7 @@ String plainText(WidgetTester tester) =>
     tester.widget<Text>(bodyTexts().first).textSpan!.toPlainText();
 
 dom.Element img(String html) =>
-    html_parser.parseFragment(html).children.single as dom.Element;
+    html_parser.parseFragment(html).children.single;
 
 void main() {
   group('isEmoticon', () {

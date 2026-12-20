@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/router.dart';
 import '../../../core/telemetry/mv2_analytics.dart';
 import '../../../core/telemetry/mv2_events.dart';
 import '../../../ui/utils/mv2_breakpoints.dart';
@@ -26,6 +27,7 @@ void openTopic(
   int? floor,
   String? initialTitle,
   String source = Mv2Events.unspecified,
+  GoRouter? router,
 }) {
   Mv2Analytics.logTopicOpen(
     topicId: topicId,
@@ -36,22 +38,27 @@ void openTopic(
     ProviderScope.containerOf(context, listen: false)
         .read(tabletTopicPaneProvider.notifier)
         .open(topicId, floor, initialTitle: initialTitle);
-    // If the call came from a sheet card (用户主页, 我的主题, 历史, …), the
+    // If the call came from a sheet card (用户主页, 节点, 历史, …), the
     // topic now shows in the shell's pane behind it — close the card to
     // reveal it. From the left-pane lists the enclosing route is the shell
     // page itself, whose location is not a sheet location, so nothing pops.
     // `canPop` guards the cold-started deep link where the card *is* the base
     // route and there is nothing beneath it.
     final route = ModalRoute.of(context);
-    if (mv2IsSheetLocation(route?.settings.name) && context.canPop()) {
-      context.pop();
+    final effectiveRouter = router ?? GoRouter.maybeOf(context);
+    if (mv2IsSheetLocation(route?.settings.name) &&
+        effectiveRouter != null &&
+        effectiveRouter.canPop()) {
+      effectiveRouter.pop();
     }
     return;
   }
-  context.push(
-    '/topic/$topicId${floor != null ? '?floor=$floor' : ''}',
-    extra: initialTitle,
-  );
+  final target = '/topic/$topicId${floor != null ? '?floor=$floor' : ''}';
+  final effectiveRouter =
+      router ??
+      GoRouter.maybeOf(context) ??
+      ProviderScope.containerOf(context, listen: false).read(routerProvider);
+  effectiveRouter?.push(target, extra: initialTitle);
 }
 
 /// `/topic/123`（可带 `?floor=n`）路由版 [openTopic]，deep link / 推送通知的
@@ -61,6 +68,7 @@ void openTopicFromRoute(
   BuildContext context,
   String route, {
   String source = Mv2Events.unspecified,
+  GoRouter? router,
 }) {
   final match = RegExp(r'^/topic/(\d+)').firstMatch(route);
   if (match == null) return;
@@ -69,5 +77,6 @@ void openTopicFromRoute(
     int.parse(match.group(1)!),
     floor: int.tryParse(Uri.parse(route).queryParameters['floor'] ?? ''),
     source: source,
+    router: router,
   );
 }

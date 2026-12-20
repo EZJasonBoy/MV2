@@ -11,6 +11,7 @@ import 'package:mv2/features/topic/presentation/topic_detail_page.dart';
 import 'package:mv2/shared/models/models.dart';
 import 'package:mv2/shared/models/topic_detail.dart';
 import 'package:mv2/shared/models/write_result.dart';
+import 'package:mv2/ui/components/mv2_reply_header.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fixture_api.dart';
@@ -211,7 +212,13 @@ void main() {
     );
     expect(toolbarTitle, findsOneWidget);
     expect(tester.getSize(toolbarTitle).width, greaterThan(140));
-    expect(find.byType(BackButton), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byIcon(Icons.arrow_back_ios_new_rounded),
+      ),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -431,7 +438,96 @@ void main() {
     expect(find.byIcon(Icons.thumb_up_outlined), findsNothing);
     expect(find.byIcon(Icons.thumb_up_rounded), findsNothing);
     expect(find.text('感谢'), findsWidgets);
+    // The ❤️ count is V2EX's 感谢数 and now rides next to the reply header.
+    final firstHeader = find.byWidgetPredicate(
+      (widget) => widget is Mv2ReplyHeader && widget.reply.floor == 1,
+    );
+    expect(firstHeader, findsOneWidget);
+    expect(
+      find.descendant(of: firstHeader, matching: find.text('8')),
+      findsOneWidget,
+    );
     expect(api.thanked, isEmpty);
+  });
+
+  testWidgets('renders answers as nested 楼中楼 rows', (tester) async {
+    tester.view.physicalSize = const Size(600, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final base = await FixtureV2exApi(latency: Duration.zero).topicDetail(1);
+    final detail = base.copyWith(
+      pagination: const V2Pagination(current: 1, maximum: 1),
+      replies: <V2Reply>[
+        V2Reply(
+          id: 'r_1',
+          floor: 1,
+          author: V2User(username: 'alice'),
+          content: '第一楼',
+          contentHtml: '<p>第一楼</p>',
+          createdAtLabel: '1 小时前',
+        ),
+        V2Reply(
+          id: 'r_2',
+          floor: 2,
+          author: V2User(username: 'bob'),
+          content: '第二楼',
+          contentHtml: '<p>第二楼</p>',
+          createdAtLabel: '1 小时前',
+        ),
+        V2Reply(
+          id: 'r_3',
+          floor: 3,
+          author: V2User(username: 'carol'),
+          content: '@alice 回复第一楼',
+          contentHtml: '@<a href="/member/alice">alice</a> 回复第一楼',
+          createdAtLabel: '1 小时前',
+          mentions: const <String>['alice'],
+        ),
+      ],
+    );
+
+    final container = ProviderContainer(
+      overrides: [
+        v2exApiProvider.overrideWithValue(
+          FixtureV2exApi(latency: Duration.zero),
+        ),
+        topicDetailProvider.overrideWith((ref, args) async => detail),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: Mv2ThemeData.light(),
+          home: const TopicDetailPage(topicId: 1),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await revealFirst(tester, find.text('@alice'));
+
+    Finder header(int floor) => find.byWidgetPredicate(
+      (widget) => widget is Mv2ReplyHeader && widget.reply.floor == floor,
+    );
+
+    // The reply to floor 1 is drawn between floors 1 and 2, and is indented
+    // relative to its parent.
+    expect(find.text('@carol'), findsOneWidget);
+    expect(
+      tester.getTopLeft(header(3)).dy,
+      lessThan(tester.getTopLeft(header(2)).dy),
+    );
+    expect(
+      tester.getTopLeft(header(3)).dx,
+      greaterThan(tester.getTopLeft(header(1)).dx),
+    );
   });
 
   testWidgets('tapping a #N reference jumps to that reply', (tester) async {
@@ -628,6 +724,33 @@ void main() {
           replies: replies,
         ),
         isNull,
+      );
+    });
+
+    test('prefers the explicit #floor over recency', () {
+      final replies = <V2Reply>[
+        reply(1, 'alice'),
+        reply(2, 'alice'),
+        reply(3, 'bob'),
+      ];
+      expect(
+        mv2ResolveMentionTarget(
+          sourceFloor: 4,
+          username: 'alice',
+          mentionedFloor: 1,
+          replies: replies,
+        )?.floor,
+        1,
+      );
+      // A stale floor the mentioned member does not own is ignored.
+      expect(
+        mv2ResolveMentionTarget(
+          sourceFloor: 4,
+          username: 'alice',
+          mentionedFloor: 3,
+          replies: replies,
+        )?.floor,
+        2,
       );
     });
   });

@@ -130,6 +130,52 @@ void main() {
       }
     });
 
+    test('reads reply thanks counts and leading mentions', () {
+      final detail = TopicParser.parse(
+        fixture('topic_real.html'),
+        topicId: 1241298,
+      );
+
+      // `span.small.fade` carries the ❤️ count on the first and third floors.
+      expect(detail.replies.map((reply) => reply.likes), <int>[8, 0, 3]);
+      // `@<a href="/member/…">` at the start is the reply target.
+      expect(detail.replies[0].mentions, isEmpty);
+      expect(detail.replies[1].mentions, <String>['sentinelK']);
+      expect(detail.replies[2].mentions, <String>['ensonfun']);
+      expect(detail.replies[2].mentionedFloor, isNull);
+    });
+
+    test('reads the topic thanks count and an explicit #floor reference', () {
+      const html = '''
+<html><body><div id="Wrapper">
+<div class="header"><h1>感谢计数</h1><small class="gray">
+<a href="/member/op">op</a> · <span title="2026-01-01">1 小时前</span> · 3 次点击
+</small></div>
+<div class="cell"><div class="topic_content">正文</div></div>
+<div class="topic_buttons">
+<div id="topic_thank"><span>感谢</span></div>
+<span class="topic_stats">12 人收藏 · 34 人感谢</span>
+</div>
+<div id="r_1" class="cell"><table><tr>
+<td><img class="avatar" src="https://cdn.v2ex.com/avatar.png" /></td><td></td>
+<td><div class="fr"><span class="no">1</span></div>
+<strong><a href="/member/bob">bob</a></strong> &nbsp;
+<span class="ago">1 小时前</span> &nbsp;
+<span class="small fade"><img src="/static/img/heart.png" width="14" /> 4</span>
+<div class="sep5"></div>
+<div class="reply_content">@<a href="/member/op">op</a> #2 谢谢</div>
+</td></tr></table></div>
+</div></body></html>
+''';
+      final detail = TopicParser.parse(html, topicId: 1);
+
+      expect(detail.thanksCount, 34);
+      expect(detail.thanked, isFalse);
+      expect(detail.replies.single.likes, 4);
+      expect(detail.replies.single.mentions, <String>['op']);
+      expect(detail.replies.single.mentionedFloor, 2);
+    });
+
     test('marks the topic author (楼主) from V2EX\'s own badge', () {
       final detail = TopicParser.parse(
         fixture('topic_real.html'),
@@ -142,10 +188,7 @@ void main() {
       expect(ownerReplies.first.badges, contains('OP'));
       expect(ownerReplies.first.author.username, detail.topic.author.username);
       // Non-author replies must not be flagged.
-      expect(
-        detail.replies.where((reply) => !reply.isOwner),
-        isNotEmpty,
-      );
+      expect(detail.replies.where((reply) => !reply.isOwner), isNotEmpty);
     });
 
     test('a signed-out page carries no CSRF token or action state', () {

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
+// ignore: implementation_imports
 import 'package:adaptive_platform_ui/src/toolbar/toolbar_chrome_scope.dart'
     show ToolbarChromeScope;
 import 'package:flutter/material.dart';
@@ -42,6 +43,7 @@ import '../../composer/presentation/composer_sheets.dart';
 import '../../nodes/application/open_node.dart';
 import '../../reader/application/open_external_url.dart';
 import '../../settings/application/settings_controller.dart';
+import '../application/reply_threading.dart';
 import '../application/topic_actions.dart';
 import '../application/topic_providers.dart';
 import 'topic_share_image.dart';
@@ -1154,6 +1156,12 @@ class _TopicDetailBodyState extends ConsumerState<_TopicDetailBody> {
     final target = mv2ResolveMentionTarget(
       sourceFloor: source.floor,
       username: username,
+      // The parsed `#N` belongs to the single leading mention only; tapping a
+      // mid-body mention must not inherit it.
+      mentionedFloor:
+          source.mentions.length == 1 && source.mentions.first == username
+          ? source.mentionedFloor
+          : null,
       replies: _replies,
     );
     Mv2Analytics.logMentionTap(jumped: target != null);
@@ -1328,22 +1336,23 @@ class _TopicDetailBodyState extends ConsumerState<_TopicDetailBody> {
     });
 
     // 屏蔽用户 is a local preference (docs/13 Phase 5), and 默认回复排序 decides
-    // whether floors or 感谢数 lead. `_replyIndexByFloor` is rebuilt from this
-    // list, so `#N` jumps keep working under either ordering.
+    // whether floors or 感谢数 lead. V2EX has no parent id, so mentions are
+    // inferred into 楼中楼 threads here; `_replyIndexByFloor` is rebuilt from
+    // the flattened order so `#N` jumps keep working under either ordering.
     final settings = ref.watch(settingsProvider);
     final visible = BlockedContent.replies(
       ref.watch(blockedUsersProvider),
       _replies,
     );
-    final replies = switch (settings.replySort) {
-      Mv2ReplySort.time => visible,
-      Mv2ReplySort.likes => <V2Reply>[
-        ...visible,
-      ]..sort((V2Reply a, V2Reply b) => b.likes.compareTo(a.likes)),
-    };
-    // Floor → first row index; also guards the per-floor `GlobalKey` so a floor
-    // V2EX repeated (it can shift floors when replies are deleted) never puts
-    // the same key on two rows.
+    final threaded = mv2ThreadReplies(
+      visible,
+      compareSiblings: settings.replySort == Mv2ReplySort.likes
+          ? (V2Reply a, V2Reply b) => b.likes.compareTo(a.likes)
+          : null,
+    );
+    // Floor → position in the flattened reply order; also guards the per-floor
+    // `GlobalKey` so a floor V2EX repeated (it can shift floors when replies
+    // are deleted) never puts the same key on two rows.
     _replyIndexByFloor.clear();
     final seenFloors = <int>{};
 
@@ -1388,7 +1397,13 @@ class _TopicDetailBodyState extends ConsumerState<_TopicDetailBody> {
               TopicActionBar(
                 favorited: actions.favoritedOf(detail.favorited),
                 thanked: actions.thankedOf(detail.thanked),
-                thankCount: 0,
+                // Unknown (`null`) is not zero: keep the count hidden rather
+                // than claiming "感谢 0". A just-sent thanks bumps it locally.
+                thankCount:
+                    (detail.thanksCount ?? 0) +
+                    (actions.thankedOf(detail.thanked) && !detail.thanked
+                        ? 1
+                        : 0),
                 onFavorite: _onFavorite,
                 onThank: _onThankTopic,
                 onShare: _onShare,
@@ -1400,7 +1415,7 @@ class _TopicDetailBodyState extends ConsumerState<_TopicDetailBody> {
       _BodyRow(() => const SizedBox(height: Mv2Spacing.x5)),
       _BodyRow(
         () => _ReplySectionHeader(
-          label: detail.replyStatsLabel ?? '${replies.length} 条回复',
+          label: detail.replyStatsLabel ?? '${threaded.length} 条回复',
           sort: settings.replySort,
           onSortSelected: (sort) =>
               unawaited(ref.read(settingsProvider.notifier).setReplySort(sort)),
@@ -1410,8 +1425,9 @@ class _TopicDetailBodyState extends ConsumerState<_TopicDetailBody> {
       _BodyRow(() => Container(height: 1, color: colors.divider)),
     ];
 
-    for (var i = 0; i < replies.length; i++) {
-      final reply = replies[i];
+    for (var i = 0; i < threaded.length; i++) {
+      final node = threaded[i];
+      final reply = node.reply;
       final replyId = reply.id;
       // The first row for a floor owns its key and is the jump target.
       final isFirstOfFloor = seenFloors.add(reply.floor);
@@ -1431,6 +1447,7 @@ class _TopicDetailBodyState extends ConsumerState<_TopicDetailBody> {
           () => _ReplyRow(
             key: floorKey,
             reply: reply,
+            depth: node.depth,
             thanked: thanked,
             highlighted: _highlightedFloor == reply.floor,
             // 设置 → 自动折叠长回复.
@@ -1447,7 +1464,10 @@ class _TopicDetailBodyState extends ConsumerState<_TopicDetailBody> {
           ),
         ),
       );
-      if (i != replies.length - 1) {
+      // A hairline closes each top-level thread; nested replies are joined by
+      // their indent rail instead.
+      final next = i + 1 < threaded.length ? threaded[i + 1] : null;
+      if (next != null && next.depth == 0) {
         rows.add(_BodyRow(() => Container(height: 1, color: colors.divider)));
       }
     }
@@ -1677,9 +1697,10 @@ String mv2ReplyFloorPrefill({required String author, required int floor}) {
   return mentionable ? '@$name #$floor ' : '#$floor ';
 }
 
-/// The reply a bare `@username` points at: the member's most recent reply
-/// before [sourceFloor]. V2EX does not record the reply target, so this is the
-/// same "nearest earlier reply by that author" heuristic V2EX Polish uses.
+/// The reply a bare `@username` points at: the explicit `#N` floor when the
+/// site recorded one, otherwise the member's most recent reply before
+/// [sourceFloor]. V2EX does not record the reply target, so this is the same
+/// "nearest earlier reply by that author" heuristic V2EX Polish uses.
 ///
 /// [replies] is ordered by floor ascending; the scan stops at [sourceFloor].
 @visibleForTesting
@@ -1687,13 +1708,17 @@ V2Reply? mv2ResolveMentionTarget({
   required int sourceFloor,
   required String username,
   required Iterable<V2Reply> replies,
+  int? mentionedFloor,
 }) {
-  V2Reply? target;
+  V2Reply? nearest;
+  V2Reply? explicit;
   for (final reply in replies) {
     if (reply.floor >= sourceFloor) break;
-    if (reply.author.username == username) target = reply;
+    if (reply.author.username != username) continue;
+    nearest = reply;
+    if (reply.floor == mentionedFloor) explicit = reply;
   }
-  return target;
+  return explicit ?? nearest;
 }
 
 /// One addressable row in the topic body.
@@ -1714,6 +1739,7 @@ class _ReplyRow extends StatelessWidget {
     super.key,
     required this.reply,
     required this.thanked,
+    this.depth = 0,
     this.highlighted = false,
     this.collapsible = false,
     this.onThank,
@@ -1725,6 +1751,9 @@ class _ReplyRow extends StatelessWidget {
 
   final V2Reply reply;
   final bool thanked;
+
+  /// 楼中楼 depth: `0` top-level, `1+` a reply inside another reply.
+  final int depth;
 
   /// Briefly tints the row after a floor reference scrolls to it.
   final bool highlighted;
@@ -1764,6 +1793,73 @@ class _ReplyRow extends StatelessWidget {
     );
     final contentHtml = reply.contentHtml;
     final memberRoute = _memberRoute;
+    final isNested = depth > 0;
+
+    final content = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: memberRoute == null ? null : () => context.push(memberRoute),
+          child: Mv2Avatar(user: reply.author, size: isNested ? 28 : 34),
+        ),
+        const SizedBox(width: Mv2Spacing.x3),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Mv2ReplyHeader(
+                reply: reply,
+                thanked: thanked,
+                onAuthorTap: memberRoute == null
+                    ? null
+                    : () => context.push(memberRoute),
+              ),
+              const SizedBox(height: Mv2Spacing.x2),
+              if (contentHtml != null)
+                _body(
+                  Mv2RichText(
+                    html: contentHtml,
+                    baseStyle: bodyStyle,
+                    onMentionTap: onMentionTap,
+                    onFloorRefTap: onFloorRefTap,
+                  ),
+                )
+              else
+                _body(Text(reply.content, style: bodyStyle)),
+              const SizedBox(height: Mv2Spacing.x2),
+              Row(
+                children: <Widget>[
+                  // 操作靠右：单手握持时右手拇指更容易够到（用户反馈）。
+                  const Spacer(),
+                  // V2EX has **no reply like**: the reply's ❤️ number is just
+                  // its 感谢数 and there is no endpoint to toggle it, so it is
+                  // not rendered as an action. 感谢 is the only reply feedback,
+                  // and it is one-way ("感谢已发送"). The number itself is
+                  // shown next to the reply header's heart.
+                  _ReplyAction(
+                    icon: thanked
+                        ? Icons.favorite_rounded
+                        : Icons.favorite_border_rounded,
+                    label: thanked ? '已感谢' : '感谢',
+                    highlighted: thanked,
+                    onTap: onThank,
+                  ),
+                  if (onQuote != null) ...<Widget>[
+                    const SizedBox(width: Mv2Spacing.x5),
+                    _ReplyAction(
+                      icon: Icons.format_quote_rounded,
+                      label: '引用',
+                      onTap: onQuote,
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -1778,76 +1874,29 @@ class _ReplyRow extends StatelessWidget {
             : reply.isOwner
             ? colors.accent.withValues(alpha: 0.045)
             : Colors.transparent,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: Mv2Spacing.x4,
-            vertical: Mv2Spacing.x4,
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: memberRoute == null
-                    ? null
-                    : () => context.push(memberRoute),
-                child: Mv2Avatar(user: reply.author, size: 34),
+        child: Stack(
+          children: <Widget>[
+            if (isNested)
+              // A rail spanning the full row (padding included) so consecutive
+              // child rows read as one continuous line under the parent.
+              Positioned(
+                left: Mv2Spacing.x4 + depth * Mv2Spacing.x3,
+                top: 0,
+                bottom: 0,
+                child: Container(width: 2, color: colors.border),
               ),
-              const SizedBox(width: Mv2Spacing.x3),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Mv2ReplyHeader(
-                      reply: reply,
-                      onAuthorTap: memberRoute == null
-                          ? null
-                          : () => context.push(memberRoute),
-                    ),
-                    const SizedBox(height: Mv2Spacing.x2),
-                    if (contentHtml != null)
-                      _body(
-                        Mv2RichText(
-                          html: contentHtml,
-                          baseStyle: bodyStyle,
-                          onMentionTap: onMentionTap,
-                          onFloorRefTap: onFloorRefTap,
-                        ),
-                      )
-                    else
-                      _body(Text(reply.content, style: bodyStyle)),
-                    const SizedBox(height: Mv2Spacing.x2),
-                    Row(
-                      children: <Widget>[
-                        // 操作靠右：单手握持时右手拇指更容易够到（用户反馈）。
-                        const Spacer(),
-                        // V2EX has **no reply like**: the reply's 👍/❤️ number is
-                        // just its 感谢数 and there is no endpoint to toggle it,
-                        // so it is not rendered as an action. 感谢 is the only
-                        // reply feedback, and it is one-way ("感谢已发送").
-                        _ReplyAction(
-                          icon: thanked
-                              ? Icons.favorite_rounded
-                              : Icons.favorite_border_rounded,
-                          label: '感谢',
-                          highlighted: thanked,
-                          onTap: onThank,
-                        ),
-                        if (onQuote != null) ...<Widget>[
-                          const SizedBox(width: Mv2Spacing.x5),
-                          _ReplyAction(
-                            icon: Icons.format_quote_rounded,
-                            label: '引用',
-                            onTap: onQuote,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ],
-                ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                Mv2Spacing.x4 +
+                    depth * Mv2Spacing.x3 +
+                    (isNested ? Mv2Spacing.x3 + 2 : 0),
+                isNested ? Mv2Spacing.x3 : Mv2Spacing.x4,
+                Mv2Spacing.x4,
+                isNested ? Mv2Spacing.x3 : Mv2Spacing.x4,
               ),
-            ],
-          ),
+              child: content,
+            ),
+          ],
         ),
       ),
     );

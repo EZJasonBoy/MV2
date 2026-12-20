@@ -1,2 +1,4 @@
-• Improved video playback compatibility
-• Videos that can't play in the app can now be opened in the browser
+• Added nested threaded replies for clearer discussions
+• Fixed unexpected logouts caused by transient network or Cloudflare errors
+• Fixed push notification registration and cold-start deep linking
+• Fixed crashes when leaving search, opening malformed links, or deep-linking to topics

@@ -585,7 +585,9 @@ class RemoteV2exApi implements V2exApi {
   @override
   Future<V2AccountInfo?> currentUser() async {
     // `/` is public, so it answers 200 either way; a signed-out session simply
-    // has no `#Rightbar` avatar and the parser returns null.
+    // has no `#Rightbar` avatar and an explicit login/signup box in `#Rightbar`.
+    // Unexpected responses (3xx redirects, challenges, maintenance pages, empty
+    // bodies) throw so callers keep the current session instead of wiping it.
     //
     // backgroundRead: the cold-start revalidate must never delay the first
     // feed the user is staring at; the pacer runs it once the queue drains.
@@ -596,7 +598,21 @@ class RemoteV2exApi implements V2exApi {
       referer: '${V2exEndpoints.baseUrl}/',
       priority: PacePriority.backgroundRead,
     );
-    return AccountParser.parseCurrentUser(result.body);
+    if (result.isRedirect) {
+      throw const ServerFailure();
+    }
+    final info = AccountParser.parseCurrentUser(result.body);
+    if (info != null) return info;
+    if (AccountParser.isConfirmedSignedOut(result.body)) return null;
+    final failure = ParseFailure(
+      'currentUser: unrecognized home page (${result.body.length}B)',
+    );
+    Mv2Telemetry.recordNonFatal(
+      failure,
+      StackTrace.current,
+      reason: 'currentUser (${result.body.length}B)',
+    );
+    throw failure;
   }
 
   @override

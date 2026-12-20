@@ -1,8 +1,10 @@
 // The chrome's own layout constants: the host draws its bar over the content
 // (iOS 26 Liquid Glass), so pinned page content has to keep clear of it. The
 // package does not export these, and re-implementing the heights would drift.
+// ignore: implementation_imports
 import 'package:adaptive_platform_ui/src/toolbar/hosted_top_toolbar.dart'
     show kHostedToolbarHeight;
+// ignore: implementation_imports
 import 'package:adaptive_platform_ui/src/toolbar/toolbar_chrome_scope.dart'
     show ToolbarChromeScope;
 

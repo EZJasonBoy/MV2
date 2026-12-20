@@ -139,7 +139,7 @@ class Mv2PageScaffold extends ConsumerWidget {
                       children: <Widget>[
                         if (pageHeader == null && explicitAppBar == null)
                           ?headerWidget,
-                        if (pinnedHeader != null) pinnedHeader!,
+                        ?pinnedHeader,
                         if (fromCache) const _OfflineNotice(),
                         Expanded(child: child),
                       ],

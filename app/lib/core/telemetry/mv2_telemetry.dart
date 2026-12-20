@@ -23,6 +23,7 @@ abstract final class Mv2Telemetry {
   static final _pending =
       <({Object error, StackTrace stack, String reason, bool fatal})>[];
   static final _recent = <String, DateTime>{};
+  static final List<VoidCallback> _readyCallbacks = <VoidCallback>[];
   static String _screen = 'startup';
 
   /// Only route templates and operation names belong here, never user text.
@@ -44,6 +45,33 @@ abstract final class Mv2Telemetry {
 
   /// True once Firebase is up and Crashlytics collection is enabled.
   static bool get isReady => _ready;
+
+  /// Runs [callback] once Firebase telemetry and analytics are ready, or
+  /// immediately if already initialized.
+  static void onReady(VoidCallback callback) {
+    if (_ready) {
+      try {
+        callback();
+      } catch (error, stack) {
+        recordNonFatal(error, stack, reason: 'telemetry.onReady');
+      }
+      return;
+    }
+    _readyCallbacks.add(callback);
+  }
+
+  static void _notifyReady() {
+    if (_readyCallbacks.isEmpty) return;
+    final callbacks = List<VoidCallback>.of(_readyCallbacks);
+    _readyCallbacks.clear();
+    for (final callback in callbacks) {
+      try {
+        callback();
+      } catch (error, stack) {
+        recordNonFatal(error, stack, reason: 'telemetry.onReady');
+      }
+    }
+  }
 
   /// Ensures Firebase is initialized; `true` when an app is available.
   ///
@@ -90,8 +118,10 @@ abstract final class Mv2Telemetry {
       // Analytics availability must not disable Crashlytics.
       try {
         await FirebaseAnalytics.instance.setAnalyticsCollectionEnabled(true);
+        _notifyReady();
         await FirebaseAnalytics.instance.logAppOpen();
       } catch (error, stack) {
+        _notifyReady();
         recordNonFatal(error, stack, reason: 'telemetry.analytics.initialize');
       }
     } catch (error) {

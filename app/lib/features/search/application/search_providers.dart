@@ -59,10 +59,11 @@ final searchResultsProvider = FutureProvider.autoDispose<List<V2Topic>>((
   final query = ref.watch(searchQueryProvider).trim();
   if (query.isEmpty) return const <V2Topic>[];
   final sort = ref.watch(searchSortProvider);
+  final blocked = ref.watch(blockedUsersProvider);
   final topics = await ref
       .watch(v2exApiProvider)
       .searchTopics(query, sort: sort.sov2exValue);
-  return BlockedContent.topics(ref.watch(blockedUsersProvider), topics);
+  return BlockedContent.topics(blocked, topics);
 }, retry: mv2Retry);
 
 /// User results for the 用户 tab.

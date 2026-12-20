@@ -18,9 +18,15 @@ import '../../../ui/primitives/mv2_buttons.dart';
 import '../../../ui/primitives/mv2_chips.dart';
 import '../application/nodes_providers.dart';
 
-/// Node exploration page (`designs/04-nodes-explore.png`).
+/// 节点探索 page (`designs/04-nodes-explore.png`).
 class NodesPage extends ConsumerStatefulWidget {
   const NodesPage({super.key});
+
+  /// The provider carries the full ~1400-node directory so 全部节点 can filter
+  /// locally; 热门节点 only needs the head of the topic-count ranking.
+  /// Rendering every node eagerly made pull-to-refresh rebuild thousands of
+  /// cards and drop frames.
+  static const int hotNodeLimit = 12;
 
   @override
   ConsumerState<NodesPage> createState() => _NodesPageState();
@@ -78,10 +84,7 @@ class _NodesPageState extends ConsumerState<NodesPage> {
                 onAction: () => context.push('/nodes/all'),
               ),
               const SizedBox(height: Mv2Spacing.x3),
-              _RecentNodes(
-                nodes: recentNodesValue,
-                onSelect: _openRecentNode,
-              ),
+              _RecentNodes(nodes: recentNodesValue, onSelect: _openRecentNode),
               const SizedBox(height: Mv2Spacing.x5),
             ],
             _SectionHeader(
@@ -98,25 +101,30 @@ class _NodesPageState extends ConsumerState<NodesPage> {
                 actionLabel: '重试',
                 onAction: () => ref.invalidate(nodesProvider),
               ),
-              data: (hotNodes) => Column(
-                children: <Widget>[
-                  for (var i = 0; i < hotNodes.length; i++) ...<Widget>[
-                    if (i > 0) const SizedBox(height: Mv2Spacing.x3),
-                    NodeCard(
-                      node: hotNodes[i],
-                      onTap: () {
-                        Mv2Analytics.logNodeOpen(
-                          nodeKey: hotNodes[i].key,
-                          source: 'nodes_hot',
-                        );
-                        context.push(
-                          '/node/${hotNodes[i].key}?name=${Uri.encodeComponent(hotNodes[i].name)}',
-                        );
-                      },
-                    ),
+              data: (hotNodes) {
+                final visible = hotNodes
+                    .take(NodesPage.hotNodeLimit)
+                    .toList(growable: false);
+                return Column(
+                  children: <Widget>[
+                    for (var i = 0; i < visible.length; i++) ...<Widget>[
+                      if (i > 0) const SizedBox(height: Mv2Spacing.x3),
+                      NodeCard(
+                        node: visible[i],
+                        onTap: () {
+                          Mv2Analytics.logNodeOpen(
+                            nodeKey: visible[i].key,
+                            source: 'nodes_hot',
+                          );
+                          context.push(
+                            '/node/${visible[i].key}?name=${Uri.encodeComponent(visible[i].name)}',
+                          );
+                        },
+                      ),
+                    ],
                   ],
-                ],
-              ),
+                );
+              },
             ),
           ],
         ),

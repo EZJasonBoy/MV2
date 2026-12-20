@@ -193,10 +193,52 @@ void main() {
 
     test('rejects a feed URL that is not a v2ex feed', () async {
       final service = buildService();
-      await service.register(feedUrl: 'https://evil.example/feed/x.xml');
-      await service.register(feedUrl: 'https://www.v2ex.com/t/123');
+      expect(
+        await service.register(feedUrl: 'https://evil.example/feed/x.xml'),
+        PushRegisterOutcome.noFeedUrl,
+      );
+      expect(
+        await service.register(feedUrl: 'https://evilv2ex.com/n/abc.xml'),
+        PushRegisterOutcome.noFeedUrl,
+      );
+      expect(
+        await service.register(feedUrl: 'https://www.v2ex.com/t/123'),
+        PushRegisterOutcome.noFeedUrl,
+      );
+      expect(
+        await service.register(feedUrl: 'https://www.v2ex.com/notifications'),
+        PushRegisterOutcome.noFeedUrl,
+      );
       expect(post.calls, isEmpty);
     });
+
+    test(
+      'accepts real V2EX /n/<token>.xml feed URLs (hex and UUID) and deduplicates',
+      () async {
+        const realFeeds = <String>[
+          'https://www.v2ex.com/n/01fd931034463e01e146d5adada62de86926702d.xml',
+          'https://www.v2ex.com/n/eb77d965-4d8b-434e-83f5-1503123d92f6.xml',
+        ];
+        for (final feedUrl in realFeeds) {
+          SharedPreferences.setMockInitialValues(<String, Object>{});
+          post = RecordingPost();
+          final service = buildService();
+
+          expect(
+            await service.register(feedUrl: feedUrl),
+            PushRegisterOutcome.registered,
+          );
+          expect(post.paths, <String>['/register']);
+          expect(post.calls.single['feedUrl'], feedUrl);
+
+          expect(
+            await service.register(feedUrl: feedUrl),
+            PushRegisterOutcome.unchanged,
+          );
+          expect(post.calls, hasLength(1));
+        }
+      },
+    );
 
     test('stays silent when the worker rejects the registration', () async {
       post.accepted = false;

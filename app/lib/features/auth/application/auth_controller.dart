@@ -21,6 +21,9 @@ class AuthController extends AsyncNotifier<AuthSession> {
   /// Set when the session ended for a reason the UI should surface.
   SignOutReason? lastSignOutReason;
 
+  Future<void>? _refreshInFlight;
+  int _authEpoch = 0;
+
   @override
   Future<AuthSession> build() async {
     final stored = await ref.read(authStoreProvider).read();
@@ -33,20 +36,49 @@ class AuthController extends AsyncNotifier<AuthSession> {
   /// fetching the home page — that way a half-finished login (e.g. the user
   /// closed the sheet before 2FA) never reports success.
   Future<void> signInWithCookies(Iterable<Cookie> cookies) async {
+    final epoch = ++_authEpoch;
+    _refreshInFlight = null;
     state = const AsyncLoading<AuthSession>();
     final client = ref.read(httpClientProvider);
     for (final cookie in cookies) {
+      if (epoch != _authEpoch) return;
       await client.seedCookie(_origin, cookie);
+      if (epoch != _authEpoch) return;
     }
-    await refreshAccount();
+    if (epoch != _authEpoch) return;
+    await _doRefreshAccount(allowSignOut: false, expectedEpoch: epoch);
   }
 
-  /// Re-reads the account from V2EX; signs out when the session is gone.
-  Future<void> refreshAccount() async {
+  /// Re-reads the account from V2EX; signs out when a previously signed-in
+  /// session is confirmed gone.
+  Future<void> refreshAccount() {
+    final existing = _refreshInFlight;
+    if (existing != null) return existing;
+    late final Future<void> flight;
+    flight = _doRefreshAccount(allowSignOut: true).whenComplete(() {
+      if (identical(_refreshInFlight, flight)) {
+        _refreshInFlight = null;
+      }
+    });
+    return _refreshInFlight = flight;
+  }
+
+  Future<void> _doRefreshAccount({
+    required bool allowSignOut,
+    int? expectedEpoch,
+  }) async {
+    final epoch = expectedEpoch ?? _authEpoch;
+    if (epoch != _authEpoch) return;
+    final wasSignedIn = state.value?.isSignedIn ?? false;
     try {
       final info = await ref.read(v2exApiProvider).currentUser();
+      if (epoch != _authEpoch) return;
       if (info == null) {
-        await signOut(reason: SignOutReason.sessionExpired);
+        if (allowSignOut && wasSignedIn) {
+          await signOut(reason: SignOutReason.sessionExpired);
+        } else {
+          state = const AsyncData(AuthSession.signedOut());
+        }
         return;
       }
       final session = AuthSession(
@@ -58,9 +90,11 @@ class AuthController extends AsyncNotifier<AuthSession> {
         signedInAt: DateTime.now(),
       );
       await ref.read(authStoreProvider).write(session);
+      if (epoch != _authEpoch) return;
       lastSignOutReason = null;
       state = AsyncData(session);
     } catch (error, stackTrace) {
+      if (epoch != _authEpoch) return;
       // Keep whatever we already had: a transient network error must not sign
       // the user out.
       if (state.hasValue && state.value!.isSignedIn) {
@@ -76,21 +110,32 @@ class AuthController extends AsyncNotifier<AuthSession> {
   Future<void> signOut({
     SignOutReason reason = SignOutReason.userInitiated,
   }) async {
+    final epoch = ++_authEpoch;
+    _refreshInFlight = null;
+    final wasSignedIn = state.value?.isSignedIn ?? false;
+    if (wasSignedIn) {
+      lastSignOutReason = reason;
+      // 咽喉点埋点:手动退出与会话过期(handleAuthFailure / refreshAccount 的
+      // 服务器说没登录)都汇到这里,reason 区分。
+      Mv2Analytics.logLogout(reason: reason.name);
+    }
+    state = const AsyncData(AuthSession.signedOut());
     await ref.read(httpClientProvider).clearCookies();
+    if (epoch != _authEpoch) return;
     await ref.read(authStoreProvider).clear();
+    if (epoch != _authEpoch) return;
     // The rotated `once` belongs to the old session; never reuse it.
     ref.read(sessionOnceProvider.notifier).reset();
-    lastSignOutReason = reason;
-    // 咽喉点埋点:手动退出与会话过期(handleAuthFailure / refreshAccount 的
-    // 服务器说没登录)都汇到这里,reason 区分。
-    Mv2Analytics.logLogout(reason: reason.name);
-    state = const AsyncData(AuthSession.signedOut());
   }
 
   /// Called by repositories when V2EX answers 401/403 mid-session.
+  ///
+  /// Re-verifies via [refreshAccount] so transient WAF/challenge 403s or
+  /// parse/network hiccups preserve the session and only a confirmed signed-out
+  /// account triggers [signOut].
   Future<void> handleAuthFailure() async {
     if (!(state.value?.isSignedIn ?? false)) return;
-    await signOut(reason: SignOutReason.sessionExpired);
+    await refreshAccount();
   }
 }
 

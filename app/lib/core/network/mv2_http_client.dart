@@ -377,15 +377,17 @@ class Mv2HttpClient {
           ),
         );
         final status = response.statusCode ?? 0;
+        final headers = response.headers.map.map(
+          (key, value) => MapEntry(key.toLowerCase(), value),
+        );
+        final body = response.data ?? '';
         if (status >= 400 && !toleratesHttpErrors) {
-          throw _mapStatus(status);
+          throw _mapStatus(status, headers: headers, body: body);
         }
         return HttpResult(
           statusCode: status,
-          body: response.data ?? '',
-          headers: response.headers.map.map(
-            (key, value) => MapEntry(key.toLowerCase(), value),
-          ),
+          body: body,
+          headers: headers,
         );
       } catch (error, stack) {
         throw mapError(error, stack, path: path);
@@ -459,9 +461,12 @@ class Mv2HttpClient {
   HttpResult _toResult(Response<String> response) {
     final body = response.data ?? '';
     final status = response.statusCode ?? 0;
+    final headers = response.headers.map.map(
+      (key, value) => MapEntry(key.toLowerCase(), value),
+    );
 
     if (status >= 400) {
-      throw _mapStatus(status);
+      throw _mapStatus(status, headers: headers, body: body);
     }
     if (V2exLiterals.isRateLimited(body)) {
       throw const RateLimitFailure();
@@ -469,15 +474,17 @@ class Mv2HttpClient {
     return HttpResult(
       statusCode: status,
       body: body,
-      headers: response.headers.map.map(
-        (key, value) => MapEntry(key.toLowerCase(), value),
-      ),
+      headers: headers,
     );
   }
 
   dynamic decodeJson(HttpResult result, {String path = '?'}) {
     if (!result.isSuccess) {
-      throw _mapStatus(result.statusCode);
+      throw _mapStatus(
+        result.statusCode,
+        headers: result.headers,
+        body: result.body,
+      );
     }
     try {
       return jsonDecode(result.body);
@@ -498,7 +505,40 @@ class Mv2HttpClient {
     return '$baseUrl$path';
   }
 
-  Failure _mapStatus(int status) {
+  static const String _challengeFailureMessage = '触发了安全验证或请求受限，请稍后再试。';
+
+  static bool _isChallengeResponse({
+    int? status,
+    Map<String, List<String>>? headers,
+    String? body,
+  }) {
+    if (status != 403 && status != 503) return false;
+    if (headers != null) {
+      for (final entry in headers.entries) {
+        if (entry.key.toLowerCase() == 'cf-mitigated' &&
+            entry.value.any((value) => value.trim().isNotEmpty)) {
+          return true;
+        }
+      }
+    }
+    if (body != null && body.isNotEmpty) {
+      return body.contains('cf-chl-') ||
+          body.contains('challenge-platform') ||
+          body.contains('__cf_chl_') ||
+          body.contains('Just a moment...') ||
+          body.contains('Attention Required! | Cloudflare');
+    }
+    return false;
+  }
+
+  Failure _mapStatus(
+    int status, {
+    Map<String, List<String>>? headers,
+    String? body,
+  }) {
+    if (_isChallengeResponse(status: status, headers: headers, body: body)) {
+      return const RateLimitFailure(message: _challengeFailureMessage);
+    }
     return switch (status) {
       401 || 403 => const AuthFailure(),
       404 => const NotFoundFailure(),
@@ -541,14 +581,27 @@ class Mv2HttpClient {
     if (error is Failure) return error;
     if (error is DioException) {
       final status = error.response?.statusCode;
-      final body = error.response?.data;
+      final rawBody = error.response?.data;
+      final body = switch (rawBody) {
+        final String text => text,
+        final List<int> bytes => utf8.decode(bytes, allowMalformed: true),
+        _ => null,
+      };
+      final headers = error.response?.headers.map;
       if (status != null && status >= 400) {
+        if (_isChallengeResponse(
+          status: status,
+          headers: headers,
+          body: body,
+        )) {
+          return const RateLimitFailure(message: _challengeFailureMessage);
+        }
         if (status == 403 || status == 401) return const AuthFailure();
         if (status == 404) return const NotFoundFailure();
         if (status == 429) return const RateLimitFailure();
         if (status >= 500) return const ServerFailure();
       }
-      if (body is String && V2exLiterals.isRateLimited(body)) {
+      if (body != null && V2exLiterals.isRateLimited(body)) {
         return const RateLimitFailure();
       }
       return switch (error.type) {

@@ -14,6 +14,7 @@ class V2TopicDetail {
     this.replyStatsLabel,
     this.favorited = false,
     this.thanked = false,
+    this.thanksCount,
     this.ignored = false,
     this.once,
     this.pagination = const V2Pagination(),
@@ -35,6 +36,11 @@ class V2TopicDetail {
 
   final bool favorited;
   final bool thanked;
+
+  /// `N 人感谢` from the topic action strip; `null` when the site does not
+  /// render a thanks counter for this topic (or the page is signed out).
+  final int? thanksCount;
+
   final bool ignored;
 
   /// Session CSRF token scraped from the page; required by every write action
@@ -55,6 +61,7 @@ class V2TopicDetail {
     String? replyStatsLabel,
     bool? favorited,
     bool? thanked,
+    int? thanksCount,
     bool? ignored,
     String? once,
     V2Pagination? pagination,
@@ -69,6 +76,7 @@ class V2TopicDetail {
       replyStatsLabel: replyStatsLabel ?? this.replyStatsLabel,
       favorited: favorited ?? this.favorited,
       thanked: thanked ?? this.thanked,
+      thanksCount: thanksCount ?? this.thanksCount,
       ignored: ignored ?? this.ignored,
       once: once ?? this.once,
       pagination: pagination ?? this.pagination,

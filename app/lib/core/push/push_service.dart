@@ -223,14 +223,22 @@ class Mv2PushService {
 
   static bool _alwaysEnabled() => true;
 
+  static final RegExp _nFeedPath = RegExp(r'^/n/[A-Za-z0-9._-]+\.xml$');
+
   /// The worker rejects anything that is not a v2ex.com feed; mirror that here
   /// so a malformed `input.sll` never reaches it (or the KV store).
   static String? _validFeed(String? raw) {
     final value = raw?.trim();
     if (value == null || value.isEmpty) return null;
     final uri = Uri.tryParse(value);
-    if (uri == null || !uri.host.endsWith('v2ex.com')) return null;
-    if (!uri.path.contains('/feed/')) return null;
+    if (uri == null) return null;
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme != 'https' && scheme != 'http') return null;
+    final host = uri.host.toLowerCase();
+    if (host != 'v2ex.com' && !host.endsWith('.v2ex.com')) return null;
+    if (!_nFeedPath.hasMatch(uri.path) && !uri.path.contains('/feed/')) {
+      return null;
+    }
     return value;
   }
 

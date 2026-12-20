@@ -57,6 +57,75 @@ abstract final class Mv2Analytics {
 
   static final RegExp _nameKeyPattern = RegExp(r'^[a-z][a-z0-9_]{0,39}$');
   static const int _maxValueLength = 100;
+  static const int _maxPendingEvents = 32;
+  static final List<({String name, Map<String, Object> params})> _pendingEvents =
+      <({String name, Map<String, Object> params})>[];
+  static String? _pendingScreenView;
+  static String? _pendingUserId;
+  static bool _hasPendingUserId = false;
+  static bool _flushScheduled = false;
+
+  @visibleForTesting
+  static void resetPendingForTest() {
+    _pendingEvents.clear();
+    _pendingScreenView = null;
+    _pendingUserId = null;
+    _hasPendingUserId = false;
+    _flushScheduled = false;
+  }
+
+  static void _scheduleFlush() {
+    if (_flushScheduled) return;
+    _flushScheduled = true;
+    Mv2Telemetry.onReady(_flushPending);
+  }
+
+  static void _flushPending() {
+    _flushScheduled = false;
+    if (!_enabled) return;
+    final analytics = _analytics;
+    if (analytics == null) return;
+
+    if (_hasPendingUserId) {
+      final userId = _pendingUserId;
+      _pendingUserId = null;
+      _hasPendingUserId = false;
+      try {
+        _deliver(analytics.setUserId(id: userId));
+      } catch (error) {
+        debugPrint('MV2: setUserId failed: $error');
+      }
+    }
+
+    final screenView = _pendingScreenView;
+    _pendingScreenView = null;
+    if (screenView != null) {
+      try {
+        _deliver(
+          analytics.logScreenView(
+            screenName: screenView,
+            screenClass: screenView,
+          ),
+        );
+      } catch (error) {
+        debugPrint('MV2: logScreenView failed: $error');
+      }
+    }
+
+    if (_pendingEvents.isNotEmpty) {
+      final events = List.of(_pendingEvents);
+      _pendingEvents.clear();
+      for (final event in events) {
+        try {
+          _deliver(
+            analytics.logEvent(name: event.name, parameters: event.params),
+          );
+        } catch (error) {
+          debugPrint('MV2: analytics logEvent failed: $error');
+        }
+      }
+    }
+  }
 
   /// 页面浏览(手动 screen_view)。screenName 传 go_router 的路由模板
   /// (如 `/topic/:id`),按模式聚合而不是按具体 id 打散。
@@ -75,7 +144,11 @@ abstract final class Mv2Analytics {
       sink(name, {'screen_name': screenName});
       return;
     }
-    if (!_enabled) return;
+    if (!_enabled) {
+      _pendingScreenView = screenName;
+      _scheduleFlush();
+      return;
+    }
     try {
       _deliver(
         _analytics!.logScreenView(
@@ -101,7 +174,14 @@ abstract final class Mv2Analytics {
       sink(name, clean);
       return;
     }
-    if (!_enabled) return;
+    if (!_enabled) {
+      if (_pendingEvents.length >= _maxPendingEvents) {
+        _pendingEvents.removeAt(0);
+      }
+      _pendingEvents.add((name: name, params: clean));
+      _scheduleFlush();
+      return;
+    }
     try {
       _deliver(_analytics!.logEvent(name: name, parameters: clean));
     } catch (error) {
@@ -440,7 +520,12 @@ abstract final class Mv2Analytics {
       sink(userId);
       return;
     }
-    if (!_enabled) return;
+    if (!_enabled) {
+      _pendingUserId = userId;
+      _hasPendingUserId = true;
+      _scheduleFlush();
+      return;
+    }
     try {
       _deliver(_analytics!.setUserId(id: userId));
     } catch (error) {

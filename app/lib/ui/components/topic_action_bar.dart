@@ -50,7 +50,7 @@ class TopicActionBar extends StatelessWidget {
                   ? Icons.favorite_rounded
                   : Icons.favorite_border_rounded,
               label: thanked
-                  ? '已感谢'
+                  ? (thankCount > 0 ? '已感谢 $thankCount' : '已感谢')
                   : (thankCount > 0 ? '感谢 $thankCount' : '感谢'),
               highlighted: thanked,
               onTap: onThank,
