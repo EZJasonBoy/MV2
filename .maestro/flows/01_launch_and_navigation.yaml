@@ -1,0 +1,42 @@
+appId: tech.zb.v2ex.maui.app
+name: Launch and tab navigation
+---
+- launchApp:
+    clearState: true
+    permissions:
+      notifications: deny
+
+# Wait for the bottom navigation shell to settle.
+- extendedWaitUntil:
+    visible: "首页"
+    timeout: 20000
+- assertVisible: "节点"
+- assertVisible: "通知"
+- assertVisible: "我的"
+- takeScreenshot: 01_home
+
+# Switch to Nodes tab.
+- tapOn: "节点"
+- extendedWaitUntil:
+    visible: "节点"
+    timeout: 10000
+- takeScreenshot: 02_nodes
+
+# Switch to Notifications tab.
+- tapOn: "通知"
+- extendedWaitUntil:
+    visible: "通知"
+    timeout: 10000
+- takeScreenshot: 03_notifications
+
+# Switch to Profile tab and verify key entries render.
+- tapOn: "我的"
+- extendedWaitUntil:
+    visible: "关于 MV2"
+    timeout: 10000
+- assertVisible: "MV2 Pro 永久版"
+- takeScreenshot: 04_profile
+
+# Return to Home tab.
+- tapOn: "首页"
+- assertVisible: "首页"

@@ -1,0 +1,259 @@
+name: Flutter & Maestro UI Tests
+
+on:
+  pull_request:
+    paths:
+      - 'app/**'
+      - '.maestro/**'
+      - '.github/workflows/maestro-ui-tests.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'app/**'
+      - '.maestro/**'
+      - '.github/workflows/maestro-ui-tests.yml'
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: 'Platforms to run Maestro UI tests on: all / android / ios'
+        required: false
+        type: choice
+        default: 'all'
+        options:
+          - all
+          - android
+          - ios
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maestro-ui-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: "3.47.3"
+  APP_ID: tech.zb.v2ex.maui.app
+
+jobs:
+  unit-tests:
+    name: Flutter Analyze & Unit Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze --no-pub
+
+      - name: Run unit & widget tests
+        run: flutter test --no-pub
+
+  maestro-android:
+    name: Maestro UI Tests (Android)
+    needs: unit-tests
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || inputs.platforms == 'android' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Build debug APK
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build apk --debug
+
+      - name: Install Maestro CLI
+        run: |
+          curl -Ls "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Enable KVM for Android Emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run Maestro flows on Android Emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            adb install -r app/build/app/outputs/flutter-apk/app-debug.apk
+            mkdir -p maestro-results/android/screenshots
+            maestro test .maestro/flows \
+              --format junit \
+              --output maestro-results/android/report.xml \
+              --debug-output maestro-results/android/debug
+            mv -f *.png maestro-results/android/screenshots/ 2>/dev/null || true
+
+      - name: Publish Android Maestro summary
+        if: always()
+        run: |
+          python3 - <<'PY' >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          import glob, os, xml.etree.ElementTree as ET
+
+          print("## Android Maestro UI Tests")
+          xml_path = "maestro-results/android/report.xml"
+          if os.path.exists(xml_path):
+              root = ET.parse(xml_path).getroot()
+              cases = list(root.iter("testcase"))
+              failures = sum(1 for c in cases if c.find("failure") is not None or c.find("error") is not None)
+              print(f"- **Total flows**: {len(cases)} | **Passed**: {len(cases) - failures} | **Failed**: {failures}\n")
+              print("| Flow | Status | Time |")
+              print("| :--- | :---: | :---: |")
+              for c in cases:
+                  bad = c.find("failure") is not None or c.find("error") is not None
+                  status = "❌ FAIL" if bad else "✅ PASS"
+                  print(f"| `{c.attrib.get('name', 'unknown')}` | {status} | {c.attrib.get('time', '-')}s |")
+          else:
+              print("- ⚠️ No JUnit report generated (emulator or build may have failed before Maestro ran).")
+
+          shots = sorted(glob.glob("maestro-results/android/screenshots/*.png"))
+          print(f"\n### Screenshots ({len(shots)})")
+          if shots:
+              for s in shots:
+                  print(f"- `{os.path.basename(s)}`")
+              print("\n> Download `maestro-android-screenshots` in the Artifacts section below to view all images.")
+          else:
+              print("- None captured.")
+          PY
+
+      - name: Upload Android Maestro results & screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maestro-android-results
+          path: maestro-results/android
+          if-no-files-found: ignore
+
+      - name: Upload Android screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maestro-android-screenshots
+          path: maestro-results/android/screenshots
+          if-no-files-found: ignore
+
+  maestro-ios:
+    name: Maestro UI Tests (iOS)
+    needs: unit-tests
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || inputs.platforms == 'ios' }}
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Build iOS simulator app
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build ios --simulator --debug --no-codesign
+
+      - name: Install Maestro CLI
+        run: |
+          curl -Ls "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Boot iOS Simulator & run Maestro flows
+        run: |
+          UDID=$(xcrun simctl list devices available iPhone --json | python3 -c "
+          import json, sys
+          data = json.load(sys.stdin)
+          for runtime, devs in sorted(data.get('devices', {}).items(), reverse=True):
+              for d in devs:
+                  if d.get('isAvailable') and 'iPhone' in d.get('name', ''):
+                      print(d['udid'])
+                      sys.exit(0)
+          sys.exit(1)
+          ")
+          echo "Booting simulator: $UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" app/build/ios/iphonesimulator/Runner.app
+          mkdir -p maestro-results/ios/screenshots
+          maestro --device "$UDID" test .maestro/flows \
+            --format junit \
+            --output maestro-results/ios/report.xml \
+            --debug-output maestro-results/ios/debug
+          mv -f *.png maestro-results/ios/screenshots/ 2>/dev/null || true
+
+      - name: Publish iOS Maestro summary
+        if: always()
+        run: |
+          python3 - <<'PY' >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          import glob, os, xml.etree.ElementTree as ET
+
+          print("## iOS Maestro UI Tests")
+          xml_path = "maestro-results/ios/report.xml"
+          if os.path.exists(xml_path):
+              root = ET.parse(xml_path).getroot()
+              cases = list(root.iter("testcase"))
+              failures = sum(1 for c in cases if c.find("failure") is not None or c.find("error") is not None)
+              print(f"- **Total flows**: {len(cases)} | **Passed**: {len(cases) - failures} | **Failed**: {failures}\n")
+              print("| Flow | Status | Time |")
+              print("| :--- | :---: | :---: |")
+              for c in cases:
+                  bad = c.find("failure") is not None or c.find("error") is not None
+                  status = "❌ FAIL" if bad else "✅ PASS"
+                  print(f"| `{c.attrib.get('name', 'unknown')}` | {status} | {c.attrib.get('time', '-')}s |")
+          else:
+              print("- ⚠️ No JUnit report generated (simulator or build may have failed before Maestro ran).")
+
+          shots = sorted(glob.glob("maestro-results/ios/screenshots/*.png"))
+          print(f"\n### Screenshots ({len(shots)})")
+          if shots:
+              for s in shots:
+                  print(f"- `{os.path.basename(s)}`")
+              print("\n> Download `maestro-ios-screenshots` in the Artifacts section below to view all images.")
+          else:
+              print("- None captured.")
+          PY
+
+      - name: Upload iOS Maestro results & screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maestro-ios-results
+          path: maestro-results/ios
+          if-no-files-found: ignore
+
+      - name: Upload iOS screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maestro-ios-screenshots
+          path: maestro-results/ios/screenshots
+          if-no-files-found: ignore

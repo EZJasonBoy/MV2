@@ -1,0 +1,44 @@
+appId: tech.zb.v2ex.maui.app
+name: Profile settings, paywall, and about navigation
+---
+- launchApp:
+    permissions:
+      notifications: deny
+
+- extendedWaitUntil:
+    visible: "我的"
+    timeout: 20000
+
+- tapOn: "我的"
+- extendedWaitUntil:
+    visible: "MV2 Pro 永久版"
+    timeout: 10000
+
+# Open Paywall and verify it renders cleanly, then go back.
+- tapOn: "MV2 Pro 永久版"
+- waitForAnimationToEnd
+- takeScreenshot: 06_paywall
+- runFlow: ../subflows/go_back.yaml
+
+# Open Appearance settings and verify theme controls render.
+- extendedWaitUntil:
+    visible: "外观"
+    timeout: 10000
+- tapOn: "外观"
+- extendedWaitUntil:
+    visible: "主题"
+    timeout: 10000
+- takeScreenshot: 07_appearance
+- runFlow: ../subflows/go_back.yaml
+
+# Open About page and verify app metadata renders.
+- scrollUntilVisible:
+    element: "关于 MV2"
+    direction: DOWN
+- tapOn: "关于 MV2"
+- extendedWaitUntil:
+    visible: "V2EX · sov2ex"
+    timeout: 10000
+- takeScreenshot: 08_about
+- runFlow: ../subflows/go_back.yaml
+- assertVisible: "我的"

@@ -1,0 +1,24 @@
+appId: tech.zb.v2ex.maui.app
+name: Login sheet entry and clean exit
+---
+- launchApp:
+    permissions:
+      notifications: deny
+
+- extendedWaitUntil:
+    visible: "我的"
+    timeout: 20000
+
+- tapOn: "我的"
+- extendedWaitUntil:
+    visible: "登录"
+    timeout: 10000
+
+# Open login page and verify it opens without crashing, then return cleanly.
+- tapOn: "登录"
+- waitForAnimationToEnd
+- takeScreenshot: 09_login
+- runFlow: ../subflows/go_back.yaml
+- extendedWaitUntil:
+    visible: "我的"
+    timeout: 10000

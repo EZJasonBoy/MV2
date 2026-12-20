@@ -1,0 +1,28 @@
+appId: tech.zb.v2ex.maui.app
+name: Feed browsing and scroll smoke test
+---
+- launchApp:
+    permissions:
+      notifications: deny
+
+- extendedWaitUntil:
+    visible: "首页"
+    timeout: 20000
+
+# Scroll the feed list down and back up to verify smooth rendering without crashes.
+- swipe:
+    direction: UP
+    duration: 400
+- swipe:
+    direction: DOWN
+    duration: 400
+
+# Switch to another feed tab if present (best-effort; V2EX may rate-limit CI IPs).
+- tapOn:
+    text: "最热"
+    optional: true
+- swipe:
+    direction: UP
+    duration: 400
+- assertVisible: "首页"
+- takeScreenshot: 05_feed_scrolled
